@@ -1,0 +1,30 @@
+# 公開するのはゲーム本体（index.html / src / vendor）と README だけ。
+# それ以外はすべてローカルに残す（消さない）。
+
+# --- 依存 ---
+node_modules/
+
+# --- 開発用の出力・ログ（captures は数 GB になる）---
+captures/
+logs/
+
+# --- 開発ツール（プレイには不要。playwright とローカル Chrome を要求する）---
+tools/
+
+# --- 開発メモ・設計文書 ---
+PROGRESS.md
+ASSEMBLE_SPEC.md
+PROMPT.md
+src/CONTRACTS.md
+
+# --- ローカル環境固有 ---
+.claude/
+resume-claude.ps1
+package.json
+package-lock.json
+
+# --- OS / エディタ ---
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp

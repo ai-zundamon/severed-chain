@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>SEVERED CHAIN</title>
+<style>
+  :root {
+    --cyan: #7fe9ff;
+    --cyan-dim: rgba(127, 233, 255, 0.34);
+    --red: #ff4a5a;
+    --bg: #05070a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    overflow: hidden;
+    font-family: Consolas, "SF Mono", Menlo, monospace;
+    color: #eaf6ff;
+    cursor: crosshair;
+  }
+  #game, #hud {
+    position: fixed;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #hud { pointer-events: none; z-index: 2; }
+
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    text-align: center;
+    background: radial-gradient(ellipse at center, rgba(5,7,10,0.55) 0%, rgba(5,7,10,0.94) 70%);
+    backdrop-filter: blur(2px);
+  }
+  .overlay.visible { display: flex; }
+
+  .kicker {
+    font-size: 11px;
+    letter-spacing: 0.42em;
+    color: var(--cyan-dim);
+    margin-bottom: 18px;
+  }
+  .title {
+    font-size: clamp(28px, 5vw, 58px);
+    letter-spacing: 0.16em;
+    font-weight: 400;
+    margin: 0 0 6px;
+    color: #eaf6ff;
+    text-shadow: 0 0 32px rgba(127, 233, 255, 0.32);
+  }
+  .subtitle {
+    font-size: 13px;
+    letter-spacing: 0.30em;
+    color: var(--cyan);
+    margin-bottom: 34px;
+  }
+  .rule {
+    width: min(560px, 72vw);
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan-dim), transparent);
+    margin: 22px 0;
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 5px 26px;
+    font-size: 12px;
+    color: rgba(234, 246, 255, 0.72);
+    text-align: left;
+  }
+  .controls b {
+    color: var(--cyan);
+    font-weight: 400;
+    letter-spacing: 0.1em;
+  }
+  .prompt {
+    margin-top: 34px;
+    font-size: 13px;
+    letter-spacing: 0.24em;
+    color: #eaf6ff;
+    animation: blink 1.6s steps(2, start) infinite;
+  }
+  @keyframes blink { to { opacity: 0.28; } }
+
+  #result-title { font-size: clamp(26px, 4.6vw, 50px); letter-spacing: 0.20em; margin: 0; }
+  #result-title.fail { color: var(--red); text-shadow: 0 0 32px rgba(255, 74, 90, 0.35); }
+  #result-sub { font-size: 12px; letter-spacing: 0.30em; color: var(--cyan-dim); margin-top: 10px; }
+  #result-stats { margin-top: 26px; font-size: 13px; line-height: 1.9; color: rgba(234,246,255,0.8); letter-spacing: 0.08em; }
+  .hint { margin-top: 30px; font-size: 11px; letter-spacing: 0.2em; color: rgba(127,233,255,0.5); }
+
+  /* --- アセンブル（ASSEMBLE_SPEC 8 節）--- */
+  /* 背景には組み上がった機体を実際に描く（本編と同じポストプロセスを通す）。
+     UI は左側に寄せ、右側は 3D が素通しになるようグラデーションで抜く。 */
+  /* 背景の 3D の上に文字を置くので、パネル自体に地を持たせて可読性を担保する。
+     グラデーションだけに頼ると、明るい機体や空が後ろに来た瞬間に数値が読めなくなる。 */
+  #assemble {
+    background: linear-gradient(90deg, rgba(5,7,10,0.72) 0%, rgba(5,7,10,0.30) 48%, rgba(5,7,10,0) 72%);
+    backdrop-filter: none;
+    align-items: stretch;
+    justify-content: flex-start;
+    text-align: left;
+    cursor: grab;
+  }
+  #assemble:active { cursor: grabbing; }
+
+  .asm-panel {
+    display: flex;
+    flex-direction: column;
+    width: min(960px, 64vw);
+    height: 100%;
+    padding: 3.2vh 2.4vw 2.6vh 3vw;
+    background: linear-gradient(90deg, rgba(6,9,13,0.93) 0%, rgba(6,9,13,0.90) 78%, rgba(6,9,13,0.72) 100%);
+    border-right: 1px solid rgba(127, 233, 255, 0.16);
+    box-shadow: 24px 0 60px rgba(0,0,0,0.45);
+    overflow: hidden;
+  }
+  .asm-panel .kicker { margin-bottom: 8px; }
+  .asm-panel .title { font-size: clamp(22px, 2.6vw, 34px); margin-bottom: 2px; }
+  .asm-panel .rule { width: 100%; margin: 14px 0 4px; }
+  .asm-panel .btn-row { justify-content: flex-start; margin-top: auto; padding-top: 14px; }
+
+  .btn {
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: 0.22em;
+    color: var(--cyan);
+    background: transparent;
+    border: 1px solid var(--cyan-dim);
+    padding: 9px 22px;
+    cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { color: #eaf6ff; border-color: var(--cyan); }
+  .btn:disabled { color: rgba(234,246,255,0.28); border-color: rgba(234,246,255,0.14); cursor: not-allowed; }
+  .btn-row { display: flex; gap: 14px; justify-content: center; margin-top: 30px; }
+  #assemble-warn { color: var(--red); min-height: 18px; margin: 14px 0 0; font-size: 13px; letter-spacing: 0.16em; }
+
+  .asm {
+    display: grid;
+    grid-template-columns: minmax(170px, 0.85fr) minmax(240px, 1.05fr) minmax(205px, 1fr);
+    gap: 22px;
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    text-align: left;
+    font-size: 14px;
+  }
+  .asm-col { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+  /* 各スロット 10 種になったのでリストはスクロールさせる */
+  .asm-list { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+  .asm-slots .asm-list, .asm-parts .asm-list { flex: 0 0 auto; }
+  .asm-list::-webkit-scrollbar { width: 6px; }
+  .asm-list::-webkit-scrollbar-thumb { background: rgba(127, 233, 255, 0.28); }
+  .asm-list::-webkit-scrollbar-track { background: transparent; }
+  .asm-head {
+    font-size: 11px;
+    letter-spacing: 0.30em;
+    color: var(--cyan-dim);
+    border-bottom: 1px solid var(--cyan-dim);
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+  }
+  .asm-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 4px;
+    color: rgba(234, 246, 255, 0.74);
+    white-space: nowrap;
+  }
+  .asm-row.sel { background: rgba(127, 233, 255, 0.10); color: #eaf6ff; }
+  .asm-part { cursor: pointer; }
+  .asm-part:hover { background: rgba(127, 233, 255, 0.10); color: #eaf6ff; }
+  .asm-part.on { color: var(--cyan); }
+  .asm-k { color: rgba(127, 233, 255, 0.62); letter-spacing: 0.1em; }
+  .asm-v { overflow: hidden; text-overflow: ellipsis; }
+  .asm-v.bad { color: var(--red); }
+  .asm-mark { color: var(--cyan); }
+  .asm-d { margin-left: 7px; }
+  .asm-d.up { color: #7fe9a0; }
+  .asm-d.down { color: var(--red); }
+  .asm-raw {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(127, 233, 255, 0.18);
+  }
+  .asm-desc {
+    margin-top: 9px;
+    padding: 0 4px;
+    color: rgba(234, 246, 255, 0.52);
+    font-size: 13px;
+    white-space: normal;
+    line-height: 1.65;
+  }
+  .asm-sep {
+    height: 1px;
+    background: rgba(127, 233, 255, 0.18);
+    margin: 12px 0;
+  }
+  .asm-slots .asm-row { cursor: pointer; }
+  /* フレーム / 内装 / 武装 の区切り */
+  .asm-row.gap { margin-bottom: 9px; padding-bottom: 5px; border-bottom: 1px solid rgba(127,233,255,0.12); }
+  /* パーツ一覧の重量。現在装備との差で色が付く（軽い＝緑 / 重い＝赤） */
+  .asm-w { color: rgba(234,246,255,0.42); font-size: 12px; min-width: 48px; text-align: right; }
+  .asm-w.up { color: #7fe9a0; }
+  .asm-w.down { color: var(--red); }
+  .asm-part .asm-v { flex: 1; }
+  .asm-load { margin-bottom: 9px; }
+  .asm-bar {
+    height: 3px;
+    margin: 3px 4px 0;
+    background: rgba(127, 233, 255, 0.14);
+    overflow: hidden;
+  }
+  .asm-bar > i {
+    display: block;
+    height: 100%;
+    background: var(--cyan);
+    transition: width 0.12s linear;
+  }
+  .asm-bar > i.over { background: var(--red); }
+
+  /* 下段のサマリ。表を読まなくても構成の性格が掴めるようにする */
+  #assemble-body { flex: 1; display: flex; flex-direction: column; min-height: 0; width: 100%; }
+  .asm-summary {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 14px;
+    margin-top: auto; /* 列とボタンの間に置かず、フッタとして下端に寄せる */
+    padding-top: 16px;
+    border-top: 1px solid rgba(127, 233, 255, 0.16);
+  }
+  .asm-tile-k {
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    color: rgba(127, 233, 255, 0.6);
+    margin-bottom: 6px;
+    white-space: nowrap;
+  }
+  .asm-tile-v {
+    font-size: clamp(19px, 1.9vw, 27px);
+    color: #eaf6ff;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+  .asm-tile-v em {
+    font-style: normal;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    color: rgba(234, 246, 255, 0.45);
+    margin-left: 5px;
+  }
+  .asm-tile-v.up { color: #7fe9a0; }
+  .asm-tile-v.down { color: var(--red); }
+</style>
+<!-- three.js は vendor/ に同梱している（CDN を使わないので外部ネットワーク不要）。
+     パスは相対にしておくこと。GitHub Pages は /<repo>/ 配下に配信されるため、
+     絶対パスだと 404 になる。 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+<canvas id="hud"></canvas>
+
+<div id="loading" class="overlay visible">
+  <div class="kicker">INITIALISING</div>
+  <div class="title">SEVERED CHAIN</div>
+  <div class="subtitle">MECH ACTION</div>
+</div>
+
+<div id="assemble" class="overlay">
+  <div class="asm-panel">
+    <div class="kicker">RAVEN'S NEST — HANGAR</div>
+    <h1 class="title">ASSEMBLY</h1>
+    <div class="rule"></div>
+    <div id="assemble-body"></div>
+    <div id="assemble-warn"></div>
+    <div class="btn-row">
+      <button id="assemble-reset" class="btn" type="button">RESET</button>
+      <button id="assemble-sortie" class="btn" type="button">SORTIE</button>
+    </div>
+  </div>
+</div>
+
+<div id="start" class="overlay">
+  <div class="kicker">RAVEN'S NEST — SORTIE BRIEFING</div>
+  <h1 class="title">SEVERED CHAIN</h1>
+  <div class="subtitle">ANATOLIA REFINERY COMPLEX — SECTOR 07</div>
+  <div class="rule"></div>
+  <div class="controls">
+    <b>W A S D</b><span>移動</span>
+    <b>MOUSE</b><span>視点</span>
+    <b>SHIFT</b><span>ブースト</span>
+    <b>SPACE (tap)</b><span>クイックブースト</span>
+    <b>SPACE (hold)</b><span>上昇</span>
+    <b>CTRL</b><span>下降</span>
+    <b>E</b><span>オーバーブースト</span>
+    <b>LMB</b><span>ライフル（右腕）</span>
+    <b>RMB</b><span>レーザーブレード（左腕）</span>
+    <b>Q</b><span>ミサイル（肩）</span>
+    <b>F</b><span>ロック対象切替</span>
+    <b>P</b><span>一時停止</span>
+  </div>
+  <div class="rule"></div>
+  <div class="prompt">CLICK OR PRESS ENTER TO LAUNCH</div>
+</div>
+
+<div id="result" class="overlay">
+  <h1 id="result-title" class="title">MISSION COMPLETE</h1>
+  <div id="result-sub" class="subtitle">ALL HOSTILES ELIMINATED</div>
+  <div class="rule"></div>
+  <div id="result-stats"></div>
+  <div class="btn-row">
+    <button id="result-retry" class="btn" type="button">RETRY</button>
+    <button id="result-reassemble" class="btn" type="button">RE-ASSEMBLE</button>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
